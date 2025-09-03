@@ -79,7 +79,7 @@ def _ns_to_iso(ns: int):
 
 
 # ===== Directory walker =====
-def _walk_entries(root: Path, follow_symlinks=False, hash_algo=None):
+def _walk_entries(root: Path, follow_symlinks=False, hash_algo=None, noatime=False):
   """Yield metadata dicts for all entries under root."""
   # Depth‑first search using scandir for speed; do not follow symlinks by default.
   stack = [root]
@@ -99,7 +99,7 @@ def _walk_entries(root: Path, follow_symlinks=False, hash_algo=None):
           rel = Path(entry.path).resolve().relative_to(root)
             
           # Nanosecond values
-          atime_ns = getattr(st, "st_atime_ns", int(st.st_atime * 1_000_000_000)) # python pre-3.3 ver. safe
+          #atime_ns = getattr(st, "st_atime_ns", int(st.st_atime * 1_000_000_000)) # python pre-3.3 ver. safe
           mtime_ns = getattr(st, "st_mtime_ns", int(st.st_mtime * 1_000_000_000))
           # macOS exposes st_birthtime; Linux usually doesn't.
           btime_ns = None
@@ -118,15 +118,19 @@ def _walk_entries(root: Path, follow_symlinks=False, hash_algo=None):
             "group": _group_name(st.st_gid),
               
             # Precise nanoseconds
-            "atime_ns": atime_ns,
+            #"atime_ns": atime_ns,
             "mtime_ns": mtime_ns,
             "btime_ns": btime_ns,
               
             # Human‑readable ISO‑8601 UTC
-            "atime_iso": _ns_to_iso(atime_ns),
+            #"atime_iso": _ns_to_iso(atime_ns),
             "mtime_iso": _ns_to_iso(mtime_ns),
             "btime_iso": _ns_to_iso(btime_ns),
           }
+          if not noatime:
+            atime_ns = getattr(st, "st_atime_ns", int(st.st_atime * 1_000_000_000))
+            info["atime_ns"] = atime_ns
+            info["atime_iso"] = _ns_to_iso(atime_ns)
           if etype == "symlink":
             try:
               info["link_target"] = os.readlink(entry.path)
@@ -213,6 +217,7 @@ def build_parser():
   p.add_argument("-o", "--output", default="-", help="Output file or '-' for stdout")
   p.add_argument("--follow-symlinks", action="store_true", help="Follow symlinks during scan")
   p.add_argument("--hash", choices=["sha256", "sha1", "md5"], help="Include file hash for integrity check")
+  p.add_argument("--noatime", action="store_true", help="Do not dump the atime attribute")
   return p
 
 # ===== MAIN =====
@@ -225,7 +230,7 @@ def main():
         
     # Now start writing the entries
     first = True
-    for info in _walk_entries(root_path, follow_symlinks=args.follow_symlinks, hash_algo=args.hash):
+    for info in _walk_entries(root_path, follow_symlinks=args.follow_symlinks, hash_algo=args.hash, noatime=args.noatime):
       if not first:
         out_stream.write(",\n")
       else:
